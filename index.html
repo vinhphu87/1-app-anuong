@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Chiến Binh Bàn Ăn</title>
+    
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Dexie.js for IndexedDB -->
+    <script src="https://unpkg.com/dexie/dist/dexie.js"></script>
+    <!-- Canvas Confetti for Gamification Effects -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+    <style>
+        /* Custom Styles & Animations */
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f3f4f6; }
+        .app-container { max-width: 420px; height: 100vh; height: 100dvh; margin: 0 auto; background: white; position: relative; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 0 20px rgba(0,0,0,0.1); }
+        
+        /* Hide scrollbar for a clean app feel */
+        ::-webkit-scrollbar { width: 0px; background: transparent; }
+        
+        .tab-content { flex: 1; overflow-y: auto; display: none; padding-bottom: 70px; background-color: #f9fafb; }
+        .tab-content.active { display: block; }
+        
+        .bottom-nav { position: absolute; bottom: 0; width: 100%; height: 65px; background: white; border-top: 1px solid #e5e7eb; display: flex; justify-content: space-around; align-items: center; z-index: 50; }
+        .nav-item { display: flex; flex-direction: column; align-items: center; color: #9ca3af; font-size: 12px; font-weight: 600; cursor: pointer; transition: 0.2s; width: 25%; }
+        .nav-item.active { color: #f97316; }
+        .nav-icon { font-size: 24px; margin-bottom: 2px; }
+
+        .food-tag { padding: 8px 16px; border-radius: 20px; background: #e5e7eb; color: #4b5563; font-weight: bold; font-size: 14px; transition: 0.2s; cursor: pointer; }
+        .food-tag.selected { background: #f97316; color: white; }
+
+        /* Game Animations */
+        @keyframes bounce-slow { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+        .animate-bounce-slow { animation: bounce-slow 2s infinite; }
+        
+        .monster-track { width: 100%; height: 4px; background: #e5e7eb; border-radius: 4px; position: relative; margin-top: 40px; margin-bottom: 20px; }
+        .monster { position: absolute; top: -35px; left: 0%; font-size: 40px; transition: left 1s linear; z-index: 10; }
+        .castle { position: absolute; top: -35px; right: -10px; font-size: 40px; }
+
+        .pulse-red { animation: pulse-bg 1s infinite; }
+        @keyframes pulse-bg { 0% { background-color: #fee2e2; } 50% { background-color: #fca5a5; } 100% { background-color: #fee2e2; } }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <!-- Header -->
+    <div class="bg-orange-500 text-white p-4 flex justify-between items-center shadow-md z-10 relative">
+        <h1 class="text-xl font-bold">Chiến Binh Bàn Ăn 🦸‍♂️</h1>
+        <div id="network-status" class="flex items-center text-xs bg-orange-600 px-2 py-1 rounded-full">
+            <span id="network-icon">🟢</span> <span id="network-text" class="ml-1">Online</span>
+        </div>
+    </div>
+
+    <!-- ================= MODULE 1: HOME ================= -->
+    <div id="tab-home" class="tab-content active p-5">
+        <div class="bg-white rounded-2xl shadow-sm p-6 text-center border border-gray-100 mb-6">
+            <div class="text-6xl animate-bounce-slow mb-2">🦸‍♂️</div>
+            <h2 class="text-2xl font-bold text-gray-800">Siêu Nhân <span id="ui-streak">0</span> Ngày</h2>
+            <p class="text-gray-500 text-sm">Hãy giữ vững phong độ nhé!</p>
+            
+            <div class="flex justify-center gap-4 mt-6">
+                <div class="bg-orange-50 rounded-xl p-3 w-1/2">
+                    <div class="text-2xl mb-1">⭐</div>
+                    <div class="text-xl font-bold text-orange-600" id="ui-stars">0</div>
+                    <div class="text-xs text-gray-500 uppercase font-bold">Sao</div>
+                </div>
+                <div class="bg-blue-50 rounded-xl p-3 w-1/2">
+                    <div class="text-2xl mb-1">⚡</div>
+                    <div class="text-xl font-bold text-blue-600" id="ui-xp">0</div>
+                    <div class="text-xs text-gray-500 uppercase font-bold">XP</div>
+                </div>
+            </div>
+        </div>
+
+        <h3 class="font-bold text-gray-700 mb-3">Sẵn sàng cho bữa ăn tiếp theo?</h3>
+        <button onclick="navTo('play')" class="w-full bg-orange-500 text-white font-bold text-lg py-4 rounded-xl shadow-lg active:scale-95 transition-transform">
+            🚀 Bắt Đầu Ngay
+        </button>
+    </div>
+
+    <!-- ================= MODULE 2 & 3: PLAY (SETUP & GAME) ================= -->
+    <div id="tab-play" class="tab-content bg-white">
+        
+        <!-- Pre-meal Setup -->
+        <div id="setup-screen" class="p-5">
+            <h2 class="text-xl font-bold text-gray-800 mb-4">Hôm nay bé ăn gì?</h2>
+            
+            <div class="flex flex-wrap gap-2 mb-6" id="food-tags">
+                <div class="food-tag" onclick="toggleTag(this)">🍚 Cơm</div>
+                <div class="food-tag" onclick="toggleTag(this)">🍲 Canh</div>
+                <div class="food-tag" onclick="toggleTag(this)">🥩 Thịt</div>
+                <div class="food-tag" onclick="toggleTag(this)">🐟 Cá</div>
+                <div class="food-tag" onclick="toggleTag(this)">🥦 Rau xanh</div>
+                <div class="food-tag" onclick="toggleTag(this)">🥚 Trứng</div>
+                <div class="food-tag" onclick="toggleTag(this)">🍎 Trái cây</div>
+            </div>
+
+            <div class="mb-6">
+                <label class="block font-bold text-gray-700 mb-2">📸 Chụp ảnh khay cơm (Tùy chọn)</label>
+                <input type="file" accept="image/*" capture="environment" id="camera-input" class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-orange-50 file:text-orange-700 hover:file:bg-orange-100">
+                <img id="preview-image" class="mt-2 hidden max-h-32 rounded-lg border">
+            </div>
+
+            <h2 class="text-xl font-bold text-gray-800 mb-4">Lời hứa chiến binh 🗡️</h2>
+            <div class="space-y-3 mb-8">
+                <label class="flex items-center p-3 border rounded-xl hover:bg-orange-50 cursor-pointer">
+                    <input type="radio" name="goal" value="level1" class="w-5 h-5 text-orange-600" checked>
+                    <span class="ml-3"><span class="font-bold text-gray-800">Mức 1:</span> Ăn xong trong 30p (+10 XP)</span>
+                </label>
+                <label class="flex items-center p-3 border rounded-xl hover:bg-orange-50 cursor-pointer">
+                    <input type="radio" name="goal" value="level2" class="w-5 h-5 text-orange-600">
+                    <span class="ml-3"><span class="font-bold text-gray-800">Mức 2:</span> Thử món mới (+15 XP)</span>
+                </label>
+                <label class="flex items-center p-3 border rounded-xl hover:bg-orange-50 cursor-pointer">
+                    <input type="radio" name="goal" value="level3" class="w-5 h-5 text-orange-600">
+                    <span class="ml-3"><span class="font-bold text-gray-800">Mức 3:</span> Sạch bát 100% (+20 XP)</span>
+                </label>
+            </div>
+
+            <button onclick="startTimer()" class="w-full bg-green-500 text-white font-bold text-xl py-4 rounded-xl shadow-lg active:scale-95 transition-transform">
+                ▶ BẮT ĐẦU ĂN
+            </button>
+        </div>
+
+        <!-- Active Gameplay (Timer) -->
+        <div id="game-screen" class="hidden h-full flex-col items-center justify-center p-5">
+            <h2 class="text-xl font-bold text-gray-700 text-center mb-8">Đánh bại Quái vật đói bụng!</h2>
+            
+            <!-- Monster Progress -->
+            <div class="w-full px-4 mb-10">
+                <div class="monster-track">
+                    <div id="monster-icon" class="monster">🐉</div>
+                    <div class="castle">🏰</div>
+                </div>
+            </div>
+
+            <!-- Timer -->
+            <div id="timer-display" class="text-7xl font-black text-gray-800 mb-10 tracking-wider">30:00</div>
+
+            <div class="flex gap-4 w-full px-4">
+                <button onclick="pauseTimer()" id="btn-pause" class="w-1/3 bg-gray-200 text-gray-700 font-bold py-4 rounded-xl shadow active:scale-95 transition-transform">
+                    ⏸ Tạm Dừng
+                </button>
+                <button onclick="finishMealEarly()" class="w-2/3 bg-red-500 text-white font-bold py-4 rounded-xl shadow-lg active:scale-95 transition-transform">
+                    🛑 CON ĐÃ XONG!
+                </button>
+            </div>
+        </div>
+
+        <!-- Post-meal Scoring -->
+        <div id="post-screen" class="hidden p-5 flex flex-col justify-center h-full">
+            <div class="text-center mb-8">
+                <div class="text-6xl mb-2">🏆</div>
+                <h2 class="text-2xl font-bold text-gray-800">Thời gian: <span id="final-time" class="text-orange-500"></span></h2>
+            </div>
+
+            <h3 class="text-lg font-bold text-gray-700 mb-4">Mức độ hoàn thành của bé?</h3>
+            <div class="space-y-3 mb-8">
+                <button onclick="calculateScore('full')" class="w-full text-left p-4 border-2 border-green-500 rounded-xl font-bold text-green-700 bg-green-50 active:bg-green-100">
+                    ✨ 100% - Sạch bát hoàn toàn
+                </button>
+                <button onclick="calculateScore('half')" class="w-full text-left p-4 border-2 border-blue-500 rounded-xl font-bold text-blue-700 bg-blue-50 active:bg-blue-100">
+                    👍 Hơn một nửa - Khá tốt
+                </button>
+                <button onclick="calculateScore('low')" class="w-full text-left p-4 border-2 border-gray-400 rounded-xl font-bold text-gray-700 bg-gray-50 active:bg-gray-100">
+                    😅 Ăn ít / Bỏ mứa
+                </button>
+            </div>
+        </div>
+
+        <!-- Result Celebration -->
+        <div id="result-screen" class="hidden flex-col items-center justify-center h-full p-5 text-center bg-orange-50">
+            <h2 id="result-title" class="text-3xl font-black text-orange-600 mb-2">TUYỆT VỜI!</h2>
+            <p class="text-gray-600 mb-8">Chiến binh đã hoàn thành nhiệm vụ.</p>
+            
+            <div class="text-5xl tracking-widest mb-4" id="result-stars">⭐⭐⭐</div>
+            <div class="text-3xl font-bold text-blue-600 mb-10" id="result-xp">+0 XP</div>
+
+            <button onclick="saveAndGoHome()" class="w-full bg-orange-500 text-white font-bold text-xl py-4 rounded-xl shadow-lg active:scale-95 transition-transform">
+                🏠 Về Trang Chủ
+            </button>
+        </div>
+
+    </div>
+
+    <!-- ================= MODULE 4: HISTORY ================= -->
+    <div id="tab-history" class="tab-content p-5">
+        <h2 class="text-2xl font-bold text-gray-800 mb-4">Lịch sử 30 ngày</h2>
+        <div id="history-list" class="space-y-4">
+            <!-- Items injected by JS -->
+            <div class="text-center text-gray-400 py-10">Chưa có dữ liệu bữa ăn nào.</div>
+        </div>
+    </div>
+
+    <!-- ================= MODULE 5: STORE ================= -->
+    <div id="tab-store" class="tab-content p-5">
+        <div class="flex justify-between items-center mb-6">
+            <h2 class="text-2xl font-bold text-gray-800">Đổi Thưởng</h2>
+            <div class="bg-blue-100 text-blue-800 font-bold px-3 py-1 rounded-lg">
+                <span id="store-xp">0</span> XP
+            </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+            <!-- Reward Item -->
+            <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-100 text-center flex flex-col items-center">
+                <div class="text-4xl mb-2">📺</div>
+                <div class="font-bold text-sm text-gray-700 mb-1">Xem TV 15p</div>
+                <div class="text-blue-600 font-bold text-xs mb-3">50 XP</div>
+                <button onclick="redeemReward(50, 'Xem TV 15p')" class="mt-auto w-full bg-orange-500 text-white text-sm font-bold py-2 rounded-lg">Đổi ngay</button>
+            </div>
+            
+            <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-100 text-center flex flex-col items-center">
+                <div class="text-4xl mb-2">🍬</div>
+                <div class="font-bold text-sm text-gray-700 mb-1">1 Viên kẹo</div>
+                <div class="text-blue-600 font-bold text-xs mb-3">30 XP</div>
+                <button onclick="redeemReward(30, '1 Viên kẹo')" class="mt-auto w-full bg-orange-500 text-white text-sm font-bold py-2 rounded-lg">Đổi ngay</button>
+            </div>
+
+            <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-100 text-center flex flex-col items-center">
+                <div class="text-4xl mb-2">🚴‍♂️</div>
+                <div class="font-bold text-sm text-gray-700 mb-1">Đi Công Viên</div>
+                <div class="text-blue-600 font-bold text-xs mb-3">200 XP</div>
+                <button onclick="redeemReward(200, 'Đi Công Viên')" class="mt-auto w-full bg-orange-500 text-white text-sm font-bold py-2 rounded-lg">Đổi ngay</button>
+            </div>
+
+            <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-100 text-center flex flex-col items-center">
+                <div class="text-4xl mb-2">🎁</div>
+                <div class="font-bold text-sm text-gray-700 mb-1">Đồ chơi nhỏ</div>
+                <div class="text-blue-600 font-bold text-xs mb-3">500 XP</div>
+                <button onclick="redeemReward(500, 'Đồ chơi nhỏ')" class="mt-auto w-full bg-orange-500 text-white text-sm font-bold py-2 rounded-lg">Đổi ngay</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bottom Navigation -->
+    <div class="bottom-nav">
+        <div class="nav-item active" onclick="navTo('home', this)">
+            <span class="nav-icon">🏠</span><span>Hôm nay</span>
+        </div>
+        <div class="nav-item" onclick="navTo('play', this)">
+            <span class="nav-icon">▶️</span><span>Bắt đầu</span>
+        </div>
+        <div class="nav-item" onclick="navTo('history', this)">
+            <span class="nav-icon">📅</span><span>Lịch sử</span>
+        </div>
+        <div class="nav-item" onclick="navTo('store', this)">
+            <span class="nav-icon">🎁</span><span>Đổi quà</span>
+        </div>
+    </div>
+
+</div>
+
+<!-- Audio Context Setup (Simple Beep without external assets) -->
+<script>
+    // Audio Context cho Gamification
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function playBeep(frequency = 400, duration = 100, type = 'sine') {
+        if(audioCtx.state === 'suspended') audioCtx.resume();
+        const oscillator = audioCtx.createOscillator();
+        const gainNode = audioCtx.createGain();
+        oscillator.type = type;
+        oscillator.frequency.value = frequency;
+        oscillator.connect(gainNode);
+        gainNode.connect(audioCtx.destination);
+        oscillator.start();
+        gainNode.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime + duration/1000);
+        oscillator.stop(audioCtx.currentTime + duration/1000);
+    }
+    function playWinSound() {
+        playBeep(400, 150);
+        setTimeout(() => playBeep(600, 150), 150);
+        setTimeout(() => playBeep(800, 300), 300);
+    }
+    function playAlarm() {
+        let i = 0;
+        let alarm = setInterval(() => {
+            playBeep(800, 200, 'square');
+            i++; if(i>5) clearInterval(alarm);
+        }, 400);
+    }
+
+    // ================= 1. DATABASE SETUP (Dexie.js) =================
+    const db = new Dexie('MealWarriorDB');
+    db.version(1).stores({
+        meals: '++id, dateString, timestamp, isSynced',
+        userStats: 'id' // Only one row: id='child_1'
+    });
+
+    // Default Stats
+    const defaultStats = { id: 'child_1', totalXP: 0, totalStars: 0, currentStreak: 0, lastMealDate: '' };
+    let currentUserStats = {};
+
+    async function initDB() {
+        const stats = await db.userStats.get('child_1');
+        if (!stats) {
+            await db.userStats.put(defaultStats);
+            currentUserStats = { ...defaultStats };
+        } else {
+            currentUserStats = stats;
+        }
+        updateHomeUI();
+        cleanUpOldData();
+    }
+    initDB();
+
+    // ================= 2. OFFLINE/ONLINE SYNC =================
+    function updateNetworkStatus() {
+        const icon = document.getElementById('network-icon');
+        const text = document.getElementById('network-text');
+        if (navigator.onLine) {
+            icon.innerText = '🟢'; text.innerText = 'Online';
+            syncData(); // Giả lập đẩy dữ liệu lên server
+        } else {
+            icon.innerText = '🔴'; text.innerText = 'Offline';
+        }
+    }
+    window.addEventListener('online', updateNetworkStatus);
+    window.addEventListener('offline', updateNetworkStatus);
+    updateNetworkStatus();
+
+    async function syncData() {
+        // Trong thực tế, bạn sẽ fetch() dữ liệu lên Firebase/API ở đây
+        const pendingMeals = await db.meals.where('isSynced').equals(0).toArray();
+        if (pendingMeals.length > 0) {
+            console.log("Đang đồng bộ", pendingMeals.length, "bữa ăn lên server...");
+            // Giả lập đồng bộ thành công
+            for(let meal of pendingMeals) {
+                await db.meals.update(meal.id, {isSynced: 1});
+            }
+        }
+    }
+
+    // Dọn rác dữ liệu cũ (>60 ngày)
+    async function cleanUpOldData() {
+        const sixtyDaysAgo = Date.now() - (60 * 24 * 60 * 60 * 1000);
+        await db.meals.where('timestamp').below(sixtyDaysAgo)
+                      .filter(meal => meal.isSynced === 1) // Chỉ xóa nếu đã sync
+                      .delete();
+    }
+
+    // ================= 3. NAVIGATION =================
+    function navTo(tabId, el = null) {
+        // Hide all tabs
+        document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+        // Show target
+        document.getElementById('tab-' + tabId).classList.add('active');
+        
+        // Update Bottom Nav UI
+        if(el) {
+            document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+            el.classList.add('active');
+        } else {
+            // Auto find matching nav item (used when navigating via buttons)
+            document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+            document.querySelectorAll('.nav-item')[['home','play','history','store'].indexOf(tabId)].classList.add('active');
+        }
+
+        // Specific tab logic
+        if (tabId === 'history') loadHistory();
+        if (tabId === 'store') document.getElementById('store-xp').innerText = currentUserStats.totalXP;
+        
+        // Reset Play tab to setup if entering
+        if (tabId === 'play' && !isGameRunning && !document.getElementById('post-screen').classList.contains('hidden')) {
+             resetPlayScreen();
+        }
+    }
+
+    function updateHomeUI() {
+        document.getElementById('ui-streak').innerText = currentUserStats.currentStreak;
+        document.getElementById('ui-stars').innerText = currentUserStats.totalStars;
+        document.getElementById('ui-xp').innerText = currentUserStats.totalXP;
+    }
+
+    // ================= 4. PRE-MEAL LOGIC =================
+    let selectedFoods = [];
+    let currentPhotoBase64 = "";
+
+    function toggleTag(el) {
+        el.classList.toggle('selected');
+        const text = el.innerText.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]\s*/g, '').trim(); // Remove emoji
+        if(el.classList.contains('selected')) {
+            selectedFoods.push(text);
+        } else {
+            selectedFoods = selectedFoods.filter(f => f !== text);
+        }
+    }
+
+    // Xử lý ảnh chụp
+    document.getElementById('camera-input').addEventListener('change', function(e) {
+        const file = e.target.files[0];
+        if(!file) return;
+        const reader = new FileReader();
+        reader.onload = function(event) {
+            const img = document.getElementById('preview-image');
+            img.src = event.target.result;
+            img.classList.remove('hidden');
+            currentPhotoBase64 = event.target.result; // Lưu string để cất vào DB
+        };
+        reader.readAsDataURL(file);
+    });
+
+    // ================= 5. GAME LOGIC (TIMER) =================
+    const MAX_TIME = 30 * 60; // 30 phút = 1800 giây
+    let timeLeft = MAX_TIME;
+    let timerInterval;
+    let isGameRunning = false;
+    let isPaused = false;
+    let pauseCount = 0;
+
+    function formatTime(seconds) {
+        const m = Math.floor(seconds / 60).toString().padStart(2, '0');
+        const s = (seconds % 60).toString().padStart(2, '0');
+        return `${m}:${s}`;
+    }
+
+    function startTimer() {
+        // Giao diện
+        document.getElementById('setup-screen').classList.add('hidden');
+        document.getElementById('game-screen').classList.remove('hidden');
+        document.getElementById('game-screen').classList.add('flex');
+        
+        timeLeft = MAX_TIME;
+        isGameRunning = true;
+        isPaused = false;
+        pauseCount = 0;
+        document.getElementById('btn-pause').innerText = "⏸ Tạm Dừng";
+        document.getElementById('timer-display').innerText = formatTime(timeLeft);
+        document.getElementById('timer-display').classList.remove('text-red-500', 'pulse-red');
+        document.getElementById('monster-icon').style.left = '0%';
+        
+        playBeep(500, 100);
+
+        timerInterval = setInterval(() => {
+            if(!isPaused) {
+                timeLeft--;
+                document.getElementById('timer-display').innerText = formatTime(timeLeft);
+                
+                // Animation Quái vật di chuyển
+                const percent = ((MAX_TIME - timeLeft) / MAX_TIME) * 90; // 90% là đến sát Lâu đài
+                document.getElementById('monster-icon').style.left = `${percent}%`;
+
+                // Cảnh báo 5 phút cuối
+                if (timeLeft === 300) {
+                    document.getElementById('timer-display').classList.add('text-red-500', 'pulse-red');
+                    playBeep(900, 200, 'square');
+                }
+
+                // Hết giờ
+                if(timeLeft <= 0) {
+                    clearInterval(timerInterval);
+                    playAlarm();
+                    finishMealEarly(); // Ép kết thúc
+                }
+            }
+        }, 1000);
+    }
+
+    function pauseTimer() {
+        if(!isGameRunning) return;
+        if(isPaused) {
+            isPaused = false;
+            document.getElementById('btn-pause').innerText = "⏸ Tạm Dừng";
+            playBeep(400, 100);
+        } else {
+            if(pauseCount >= 2) {
+                alert("Bé đã hết lượt xin tạm dừng rồi nhé!");
+                return;
+            }
+            isPaused = true;
+            pauseCount++;
+            document.getElementById('btn-pause').innerText = "▶ Tiếp Tục";
+            playBeep(300, 100);
+        }
+    }
+
+    let actualDuration = 0; // Thời gian ăn thực tế (phút)
+
+    function finishMealEarly() {
+        clearInterval(timerInterval);
+        isGameRunning = false;
+        actualDuration = Math.ceil((MAX_TIME - timeLeft) / 60);
+        if (actualDuration === 0) actualDuration = 1; // Tối thiểu 1 phút
+        
+        document.getElementById('game-screen').classList.add('hidden');
+        document.getElementById('game-screen').classList.remove('flex');
+        
+        document.getElementById('post-screen').classList.remove('hidden');
+        document.getElementById('final-time').innerText = `${actualDuration} phút`;
+    }
+
+    // ================= 6. POST-MEAL SCORING =================
+    let currentMealRecord = {};
+
+    async function calculateScore(completionRate) {
+        let earnedStars = 0;
+        let earnedXP = 0;
+        let starUI = "";
+
+        // Chấm Sao (Tốc độ)
+        if (actualDuration <= 20) {
+            earnedStars = 3; starUI = "⭐⭐⭐";
+        } else if (actualDuration <= 30) {
+            earnedStars = 2; starUI = "⭐⭐";
+        } else {
+            earnedStars = 1; starUI = "⭐";
+        }
+
+        // Chấm XP (Hoàn thành + Lời hứa)
+        if (completionRate === 'full') earnedXP += 10;
+        if (completionRate === 'half') earnedXP += 5;
+        
+        const goal = document.querySelector('input[name="goal"]:checked').value;
+        if (goal === 'level1' && actualDuration <= 30) earnedXP += 10;
+        if (goal === 'level2' && completionRate !== 'low') earnedXP += 15;
+        if (goal === 'level3' && completionRate === 'full') earnedXP += 20;
+
+        // Bắn pháo hoa
+        if (earnedStars >= 2 || completionRate === 'full') {
+            playWinSound();
+            confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
+        }
+
+        // Hiển thị UI
+        document.getElementById('post-screen').classList.add('hidden');
+        document.getElementById('result-screen').classList.remove('hidden');
+        document.getElementById('result-screen').classList.add('flex');
+        document.getElementById('result-stars').innerText = starUI;
+        document.getElementById('result-xp').innerText = `+${earnedXP} XP`;
+        if(earnedStars === 1) document.getElementById('result-title').innerText = "HẾT GIỜ!";
+        else document.getElementById('result-title').innerText = "TUYỆT VỜI!";
+
+        // Cập nhật Database
+        const todayStr = new Date().toISOString().split('T')[0];
+        
+        // Check Streak
+        if (currentUserStats.lastMealDate !== todayStr) {
+            // Nếu hôm qua ăn, tăng streak. Để đơn giản demo, ta cứ cộng streak nếu hoàn thành tốt
+            if (completionRate === 'full' || earnedStars >= 2) {
+                currentUserStats.currentStreak += 1;
+            } else {
+                currentUserStats.currentStreak = 0;
+            }
+            currentUserStats.lastMealDate = todayStr;
+        }
+
+        currentUserStats.totalXP += earnedXP;
+        currentUserStats.totalStars += earnedStars;
+        await db.userStats.put(currentUserStats);
+
+        currentMealRecord = {
+            dateString: todayStr,
+            timestamp: Date.now(),
+            foods: [...selectedFoods],
+            photo: currentPhotoBase64,
+            duration: actualDuration,
+            completion: completionRate,
+            earnedXP: earnedXP,
+            earnedStars: earnedStars,
+            isSynced: 0
+        };
+        await db.meals.add(currentMealRecord);
+        
+        if(navigator.onLine) syncData();
+    }
+
+    function saveAndGoHome() {
+        document.getElementById('result-screen').classList.add('hidden');
+        document.getElementById('result-screen').classList.remove('flex');
+        resetPlayScreen();
+        initDB(); // Update UI
+        navTo('home');
+    }
+
+    function resetPlayScreen() {
+        document.getElementById('setup-screen').classList.remove('hidden');
+        document.getElementById('preview-image').classList.add('hidden');
+        document.getElementById('preview-image').src = "";
+        document.getElementById('camera-input').value = "";
+        document.querySelectorAll('.food-tag').forEach(t => t.classList.remove('selected'));
+        selectedFoods = [];
+        currentPhotoBase64 = "";
+    }
+
+    // ================= 7. HISTORY =================
+    async function loadHistory() {
+        const listDiv = document.getElementById('history-list');
+        listDiv.innerHTML = '<div class="text-center text-gray-500">Đang tải...</div>';
+        
+        // Lấy 30 bản ghi gần nhất
+        const meals = await db.meals.orderBy('timestamp').reverse().limit(30).toArray();
+        
+        if(meals.length === 0) {
+            listDiv.innerHTML = '<div class="text-center text-gray-400 py-10">Chưa có dữ liệu bữa ăn nào.</div>';
+            return;
+        }
+
+        let html = '';
+        meals.forEach(meal => {
+            const dateObj = new Date(meal.timestamp);
+            const timeStr = dateObj.toLocaleTimeString('vi-VN', {hour: '2-digit', minute:'2-digit'});
+            const dateStr = dateObj.toLocaleDateString('vi-VN');
+            const borderColor = meal.earnedStars >= 2 ? 'border-l-green-500' : 'border-l-red-400';
+            const starUI = "⭐".repeat(meal.earnedStars);
+            
+            html += `
+                <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-100 border-l-4 ${borderColor} flex items-center justify-between">
+                    <div>
+                        <div class="text-xs text-gray-500 mb-1">${dateStr} • ${timeStr}</div>
+                        <div class="font-bold text-gray-800">${meal.duration} phút</div>
+                        <div class="text-sm text-gray-600 mt-1">${meal.foods.join(', ') || 'Không ghi chú món'}</div>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-lg tracking-widest">${starUI}</div>
+                        <div class="text-xs font-bold text-blue-600">+${meal.earnedXP} XP</div>
+                        ${meal.photo ? '<div class="text-xs text-orange-500 mt-1">📸 Có ảnh</div>' : ''}
+                    </div>
+                </div>
+            `;
+        });
+        listDiv.innerHTML = html;
+    }
+
+    // ================= 8. STORE LOGIC =================
+    async function redeemReward(cost, name) {
+        if(currentUserStats.totalXP < cost) {
+            alert(`Bé chưa đủ điểm XP. Cần thêm ${cost - currentUserStats.totalXP} XP nữa nhé!`);
+            return;
+        }
+        
+        const pin = prompt(`Để đổi phần thưởng "${name}", phụ huynh vui lòng nhập mã PIN (Mặc định: 1234):`);
+        if (pin === "1234") {
+            currentUserStats.totalXP -= cost;
+            await db.userStats.put(currentUserStats);
+            
+            document.getElementById('store-xp').innerText = currentUserStats.totalXP;
+            updateHomeUI();
+            
+            playWinSound();
+            confetti({ particleCount: 50, spread: 60 });
+            alert(`Đổi thành công! Bé đã được thưởng: ${name}`);
+        } else if (pin !== null) {
+            alert("Mã PIN sai! Vui lòng thử lại.");
+        }
+    }
+
+</script>
+</body>
+</html>
